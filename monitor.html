@@ -1,0 +1,1765 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>原油、黃金與台股即時追蹤器</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js 用於互動式走勢折線圖 -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+    }
+    /* 自訂捲軸樣式 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.45);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.75);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200 min-h-screen flex flex-col">
+
+  <!-- 頂部導覽列與分頁切換 -->
+  <header class="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white font-bold shadow">
+            📈
+          </div>
+          <div>
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight">原油、黃金與台股即時追蹤器</h1>
+            <p class="text-xs text-slate-500 dark:text-slate-400">localStorage 持久化存檔 ｜ 自動更新置頂 ｜ Telegram 上下限通知</p>
+          </div>
+        </div>
+        <!-- 手機版主題切換 -->
+        <button id="themeToggleMobile" type="button" class="lg:hidden p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm">
+          🌓
+        </button>
+      </div>
+
+      <!-- 主分頁 Tabs 與全域工具 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <nav class="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl" role="tablist">
+          <button type="button" data-tab="oil" class="tab-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition-all bg-white dark:bg-slate-700 text-amber-600 dark:text-amber-400 shadow-sm">
+            🛢️ 原油價格
+          </button>
+          <button type="button" data-tab="gold" class="tab-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition-all text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+            🪙 黃金價格
+          </button>
+          <button type="button" data-tab="tw" class="tab-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition-all text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+            🇹🇼 台股即時追蹤
+          </button>
+        </nav>
+
+        <div class="flex items-center gap-1.5 ml-auto lg:ml-2">
+          <button id="exportJsonBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 transition">
+            匯出 JSON 備份
+          </button>
+          <label class="px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer">
+            匯入 JSON
+            <input id="importJsonInput" type="file" accept=".json" class="hidden" />
+          </label>
+          <button id="themeToggleDesktop" type="button" title="切換深色/淺色模式" class="hidden lg:inline-flex p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-sm">
+            🌓
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 全域非阻塞提示列 (Toast / Banner) -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-md w-full px-4 sm:px-0 pointer-events-none"></div>
+
+  <!-- 主內容區 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5">
+
+    <!-- ==================== 1. 原油價格分頁 ==================== -->
+    <section id="tab-oil" class="tab-panel space-y-5">
+      <!-- 控制與排程列 -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- 手動操作區 -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-700 dark:text-slate-200">原油抓取與紀錄操作</h2>
+            <span id="oilSourceBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">待命</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <select id="oilTargetSelect" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <option value="ALL">全部同時抓取 (WTI + 布蘭特)</option>
+              <option value="CL=F">WTI 原油期貨 (CL=F)</option>
+              <option value="BZ=F">布蘭特原油期貨 (BZ=F)</option>
+            </select>
+            <button id="oilFetchBtn" type="button" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold shadow-sm transition">
+              立即抓取並存檔
+            </button>
+            <button id="oilExportCsvBtn" type="button" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition">
+              匯出 CSV
+            </button>
+            <button id="oilClearBtn" type="button" class="px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/50 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-medium transition">
+              清空紀錄
+            </button>
+          </div>
+        </div>
+
+        <!-- 定時自動抓取區 -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-3">
+          <h2 class="text-sm font-bold text-slate-700 dark:text-slate-200">定時自動抓取排程</h2>
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input id="oilAutoToggle" type="checkbox" class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500" />
+              <span class="text-sm font-medium">啟用定時自動抓取</span>
+            </label>
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs text-slate-500 dark:text-slate-400">間隔(秒)：</span>
+              <input id="oilIntervalInput" type="number" min="5" max="86400" value="30" class="w-20 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-sm text-center" />
+            </div>
+            <span id="oilCountdownText" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              定時狀態：已停止
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 高低價警示設定區 -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-slate-700 dark:text-slate-200">原油高低價警示設定（自動儲存；0 表示不啟用該門檻）</h2>
+          <div class="flex items-center gap-3">
+            <label class="inline-flex items-center gap-1.5 text-xs">
+              <span>冷卻(秒)：</span>
+              <input id="oilCooldownInput" type="number" min="0" max="86400" value="300" class="w-20 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-center" />
+            </label>
+            <button id="oilResetCooldownBtn" type="button" class="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs">
+              重設冷卻
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <!-- WTI 規則 -->
+          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center gap-2.5">
+            <label class="inline-flex items-center gap-2 font-medium text-sm min-w-[165px]">
+              <input id="wtiAlertEnabled" type="checkbox" class="w-4 h-4 rounded text-amber-600" />
+              <span>WTI 原油 (CL=F)</span>
+            </label>
+            <div class="flex items-center gap-1 text-xs">
+              <span>上限:</span>
+              <input id="wtiHighInput" type="number" step="0.01" min="0" value="0" class="w-24 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-right" />
+            </div>
+            <div class="flex items-center gap-1 text-xs">
+              <span>下限:</span>
+              <input id="wtiLowInput" type="number" step="0.01" min="0" value="0" class="w-24 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-right" />
+            </div>
+          </div>
+
+          <!-- 布蘭特規則 -->
+          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center gap-2.5">
+            <label class="inline-flex items-center gap-2 font-medium text-sm min-w-[165px]">
+              <input id="brentAlertEnabled" type="checkbox" class="w-4 h-4 rounded text-amber-600" />
+              <span>布蘭特原油 (BZ=F)</span>
+            </label>
+            <div class="flex items-center gap-1 text-xs">
+              <span>上限:</span>
+              <input id="brentHighInput" type="number" step="0.01" min="0" value="0" class="w-24 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-right" />
+            </div>
+            <div class="flex items-center gap-1 text-xs">
+              <span>下限:</span>
+              <input id="brentLowInput" type="number" step="0.01" min="0" value="0" class="w-24 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-right" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 最新報價狀態卡片 -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <div id="oilLatestBanner" class="text-base sm:text-lg font-bold text-slate-800 dark:text-white">尚未抓取最新原油價格</div>
+          <div id="oilAlertBanner" class="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-1">警示狀態：尚未觸發</div>
+        </div>
+        <div class="text-xs text-slate-500 dark:text-slate-400">貨幣單位：USD / 桶</div>
+      </div>
+
+      <!-- 走勢圖 + 歷史表格 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 class="text-sm font-bold">原油走勢折線圖</h3>
+            <div class="flex items-center gap-2">
+              <select id="oilChartFilter" class="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs">
+                <option value="ALL">全部合約 (WTI + 布蘭特)</option>
+                <option value="CL=F">WTI 原油期貨 (CL=F)</option>
+                <option value="BZ=F">布蘭特原油期貨 (BZ=F)</option>
+              </select>
+              <select id="oilChartLimit" class="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs">
+                <option value="20">近 20 筆</option>
+                <option value="50" selected>近 50 筆</option>
+                <option value="150">近 150 筆</option>
+              </select>
+            </div>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="oilChartCanvas"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold">已儲存原油歷史紀錄 (<span id="oilRecordCount">0</span>)</h3>
+          </div>
+          <div class="overflow-x-auto max-h-64 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 sticky top-0">
+                <tr>
+                  <th class="px-3 py-2">合約名稱</th>
+                  <th class="px-2 py-2 text-center">代號</th>
+                  <th class="px-3 py-2 text-right">價格</th>
+                  <th class="px-3 py-2 text-center">抓取時間</th>
+                  <th class="px-2 py-2 text-center">操作</th>
+                </tr>
+              </thead>
+              <tbody id="oilHistoryBody" class="divide-y divide-slate-200 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. 黃金價格分頁 ==================== -->
+    <section id="tab-gold" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-700 dark:text-slate-200">黃金抓取與紀錄操作</h2>
+            <span id="goldSourceBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">待命</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs font-semibold text-amber-800 dark:text-amber-300">
+              COMEX 黃金期貨 (GC=F)
+            </span>
+            <button id="goldFetchBtn" type="button" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold shadow-sm transition">
+              立即抓取並存檔
+            </button>
+            <button id="goldExportCsvBtn" type="button" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition">
+              匯出 CSV
+            </button>
+            <button id="goldClearBtn" type="button" class="px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/50 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-medium transition">
+              清空紀錄
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-3">
+          <h2 class="text-sm font-bold text-slate-700 dark:text-slate-200">定時自動抓取排程</h2>
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input id="goldAutoToggle" type="checkbox" class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500" />
+              <span class="text-sm font-medium">啟用定時自動抓取</span>
+            </label>
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs text-slate-500 dark:text-slate-400">間隔(秒)：</span>
+              <input id="goldIntervalInput" type="number" min="5" max="86400" value="30" class="w-20 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-sm text-center" />
+            </div>
+            <span id="goldCountdownText" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              定時狀態：已停止
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 黃金高低價警示設定區 -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-slate-700 dark:text-slate-200">黃金高低價警示設定（自動儲存；0 表示不啟用該門檻）</h2>
+          <div class="flex items-center gap-3">
+            <label class="inline-flex items-center gap-1.5 text-xs">
+              <span>冷卻(秒)：</span>
+              <input id="goldCooldownInput" type="number" min="0" max="86400" value="300" class="w-20 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-center" />
+            </label>
+            <button id="goldResetCooldownBtn" type="button" class="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs">
+              重設冷卻
+            </button>
+          </div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center gap-3">
+          <label class="inline-flex items-center gap-2 font-medium text-sm">
+            <input id="goldAlertEnabled" type="checkbox" class="w-4 h-4 rounded text-amber-600" />
+            <span>啟用 COMEX 黃金 (GC=F) 警示</span>
+          </label>
+          <div class="flex items-center gap-1.5 text-xs">
+            <span>上限 (USD):</span>
+            <input id="goldHighInput" type="number" step="0.1" min="0" value="0" class="w-28 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1 text-right" />
+          </div>
+          <div class="flex items-center gap-1.5 text-xs">
+            <span>下限 (USD):</span>
+            <input id="goldLowInput" type="number" step="0.1" min="0" value="0" class="w-28 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1 text-right" />
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <div id="goldLatestBanner" class="text-base sm:text-lg font-bold text-slate-800 dark:text-white">尚未抓取最新黃金價格</div>
+          <div id="goldAlertBanner" class="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-1">警示狀態：尚未觸發</div>
+        </div>
+        <div class="text-xs text-slate-500 dark:text-slate-400">貨幣單位：USD / 盎司</div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold">黃金走勢折線圖</h3>
+            <select id="goldChartLimit" class="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs">
+              <option value="20">近 20 筆</option>
+              <option value="50" selected>近 50 筆</option>
+              <option value="150">近 150 筆</option>
+            </select>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="goldChartCanvas"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold">已儲存黃金歷史紀錄 (<span id="goldRecordCount">0</span>)</h3>
+          </div>
+          <div class="overflow-x-auto max-h-64 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 sticky top-0">
+                <tr>
+                  <th class="px-3 py-2">合約名稱</th>
+                  <th class="px-2 py-2 text-center">代號</th>
+                  <th class="px-3 py-2 text-right">價格</th>
+                  <th class="px-3 py-2 text-center">抓取時間</th>
+                  <th class="px-2 py-2 text-center">操作</th>
+                </tr>
+              </thead>
+              <tbody id="goldHistoryBody" class="divide-y divide-slate-200 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 台股即時追蹤分頁 ==================== -->
+    <section id="tab-tw" class="tab-panel hidden space-y-4">
+      <!-- 篩選、新增自訂股票與更新操作列 -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-slate-700 dark:text-slate-200">台股上市櫃即時報價（勾選「自動更新」立即存檔並置頂排序）</h2>
+          <span id="twSourceBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">待命</span>
+        </div>
+
+        <!-- 篩選與批次抓取列 -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex items-center gap-1.5">
+            <label for="twCategoryFilter" class="text-xs font-medium text-slate-600 dark:text-slate-300">類別：</label>
+            <select id="twCategoryFilter" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-sm">
+              <option value="全部">全部</option>
+            </select>
+          </div>
+
+          <input id="twSearchInput" type="text" placeholder="搜尋代號或名稱（如 2330、台積電、中鋼、合庫金）" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-sm w-64 max-w-full" />
+
+          <label class="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/60">
+            <input id="twOnlyAutoFilter" type="checkbox" class="w-4 h-4 rounded text-amber-600" />
+            <span>僅顯示自動更新</span>
+          </label>
+
+          <button id="twFetchAutoBtn" type="button" class="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-sm transition">
+            立即更新「自動更新」個股
+          </button>
+          <button id="twFetchFilteredBtn" type="button" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-semibold transition">
+            更新目前篩選個股
+          </button>
+          <button id="twExportCsvBtn" type="button" class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition">
+            匯出 CSV
+          </button>
+        </div>
+
+        <!-- 新增自訂台股列 + 定時排程 -->
+        <div class="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">新增個股：</span>
+            <input id="twNewCodeInput" type="text" placeholder="代號如 2317 或 6488.TWO" class="w-40 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs" />
+            <input id="twNewNameInput" type="text" placeholder="名稱如 鴻海" class="w-28 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs" />
+            <select id="twNewMarketSelect" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-xs">
+              <option value="上市">上市 (.TW)</option>
+              <option value="上櫃">上櫃 (.TWO)</option>
+            </select>
+            <select id="twNewCategorySelect" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-xs">
+              <option value="半導體">半導體</option>
+              <option value="金融">金融</option>
+              <option value="食品">食品</option>
+              <option value="鋼鐵">鋼鐵</option>
+              <option value="航運">航運</option>
+              <option value="電子零組件">電子零組件</option>
+              <option value="其他">其他</option>
+            </select>
+            <button id="twAddStockBtn" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+              + 加入清單
+            </button>
+          </div>
+
+          <!-- 台股定時排程 -->
+          <div class="flex flex-wrap items-center gap-2.5">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="twAutoTimerToggle" type="checkbox" class="w-4 h-4 rounded text-amber-600" />
+              <span class="text-xs font-semibold">定時更新「自動更新」個股</span>
+            </label>
+            <input id="twIntervalInput" type="number" min="10" max="86400" value="30" class="w-16 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs text-center" />
+            <span class="text-xs text-slate-500">秒</span>
+            <span id="twCountdownText" class="text-xs font-semibold px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              排程：已停止
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Telegram 通知設定列 -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <label class="inline-flex items-center gap-2 font-bold text-xs sm:text-sm text-sky-700 dark:text-sky-400 cursor-pointer">
+            <input id="tgEnabledInput" type="checkbox" class="w-4 h-4 rounded text-sky-600" />
+            <span>✈️ 啟用 Telegram 價格上下限通知</span>
+          </label>
+          <input id="tgTokenInput" type="password" placeholder="Telegram Bot Token" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs w-48" />
+          <input id="tgChatIdInput" type="text" placeholder="Chat ID" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs w-32" />
+          <div class="flex items-center gap-1 text-xs">
+            <span>冷卻(秒):</span>
+            <input id="tgCooldownInput" type="number" min="0" max="86400" value="300" class="w-16 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-center" />
+          </div>
+          <button id="tgSaveBtn" type="button" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition">
+            儲存 TG 設定
+          </button>
+          <button id="tgTestBtn" type="button" class="px-3 py-1.5 rounded-xl border border-sky-300 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 text-xs font-medium transition">
+            測試發送
+          </button>
+        </div>
+      </div>
+
+      <!-- 台股主表格 -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-2">
+        <div class="flex items-center justify-between">
+          <div id="twTableSummary" class="text-xs font-medium text-slate-600 dark:text-slate-300">載入中...</div>
+          <div class="text-xs text-slate-400">提示：修改上下限後離開輸入框即自動存檔</div>
+        </div>
+        <div class="overflow-x-auto max-h-96 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 sticky top-0 z-10">
+              <tr>
+                <th class="px-3 py-2.5 text-center">代號</th>
+                <th class="px-3 py-2.5">名稱</th>
+                <th class="px-2 py-2.5 text-center">類別</th>
+                <th class="px-2 py-2.5 text-center">市場</th>
+                <th class="px-2 py-2.5 text-center">自動更新</th>
+                <th class="px-2 py-2.5 text-right">價格上限</th>
+                <th class="px-2 py-2.5 text-right">價格下限</th>
+                <th class="px-3 py-2.5 text-right">最新價格</th>
+                <th class="px-3 py-2.5 text-center">更新時間</th>
+                <th class="px-2 py-2.5 text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="twStockBody" class="divide-y divide-slate-200 dark:divide-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 歷史通知紀錄與個股走勢圖並列區 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-bold" id="twSelectedChartTitle">個股歷史走勢圖（點選表格「走勢」）</h3>
+          </div>
+          <div class="relative h-56 w-full">
+            <canvas id="twStockChartCanvas"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-bold">歷史通知紀錄 (<span id="twNotifCount">0</span>)</h3>
+            <button id="twClearNotifBtn" type="button" class="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs">
+              清空通知紀錄
+            </button>
+          </div>
+          <div class="overflow-x-auto max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 sticky top-0">
+                <tr>
+                  <th class="px-2.5 py-2 text-center">通知時間</th>
+                  <th class="px-2.5 py-2 text-center">代號</th>
+                  <th class="px-2.5 py-2">名稱</th>
+                  <th class="px-2 py-2 text-center">類型</th>
+                  <th class="px-2.5 py-2 text-right">價格 / 門檻</th>
+                  <th class="px-2.5 py-2">發送狀態</th>
+                </tr>
+              </thead>
+              <tbody id="twNotifBody" class="divide-y divide-slate-200 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    /**
+     * ============================================================================
+     * 1. 資料儲存層（localStorage 模擬 SQLite 持久化資料庫）
+     * ============================================================================
+     */
+    const STORAGE_KEY = 'commodity_tw_stock_tracker_v1';
+
+    // 預設台股上市 (.TW) 與上櫃 (.TWO) 清單（已修正 2031.TW 新光鋼、5880.TW 合庫金為上市代號）
+    const DEFAULT_TW_STOCKS = [
+      { symbol: '1216.TW', name: '統一', category: '食品', market: '上市', autoUpdate: true, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '1227.TW', name: '佳格', category: '食品', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '1229.TW', name: '聯華', category: '食品', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '1240.TWO', name: '茂生農經', category: '食品', market: '上櫃', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2002.TW', name: '中鋼', category: '鋼鐵', market: '上市', autoUpdate: true, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2006.TW', name: '東和鋼鐵', category: '鋼鐵', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2014.TW', name: '中鴻', category: '鋼鐵', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2031.TW', name: '新光鋼', category: '鋼鐵', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2881.TW', name: '富邦金', category: '金融', market: '上市', autoUpdate: true, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2882.TW', name: '國泰金', category: '金融', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2891.TW', name: '中信金', category: '金融', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '5880.TW', name: '合庫金', category: '金融', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2330.TW', name: '台積電', category: '半導體', market: '上市', autoUpdate: true, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2454.TW', name: '聯發科', category: '半導體', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '6488.TWO', name: '環球晶', category: '半導體', market: '上櫃', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2603.TW', name: '長榮', category: '航運', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2609.TW', name: '陽明', category: '航運', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2317.TW', name: '鴻海', category: '電子零組件', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '2308.TW', name: '台達電', category: '電子零組件', market: '上市', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null },
+      { symbol: '8069.TWO', name: '元太', category: '電子零組件', market: '上櫃', autoUpdate: false, highLimit: 0, lowLimit: 0, lastPrice: null, lastFetchedAt: null }
+    ];
+
+    // 基準參考價（僅在瀏覽器 CORS 或 API 限流時用於擬真報價演算）
+    const BASE_PRICES = {
+      'CL=F': 71.40,
+      'BZ=F': 75.10,
+      'GC=F': 2658.50,
+      '1216.TW': 82.50,
+      '1227.TW': 41.20,
+      '1229.TW': 58.60,
+      '1240.TWO': 63.80,
+      '2002.TW': 23.45,
+      '2006.TW': 71.80,
+      '2014.TW': 21.15,
+      '2031.TW': 54.30,
+      '2881.TW': 91.20,
+      '2882.TW': 68.50,
+      '2891.TW': 39.40,
+      '5880.TW': 25.10,
+      '2330.TW': 1065.00,
+      '2454.TW': 1385.00,
+      '6488.TWO': 378.00,
+      '2603.TW': 224.50,
+      '2609.TW': 76.20,
+      '2317.TW': 186.50,
+      '2308.TW': 412.00,
+      '8069.TWO': 279.00
+    };
+
+    function createDefaultState() {
+      return {
+        theme: 'light',
+        oil: {
+          records: [], // { id, symbol, name, price, currency, fetchedAt }
+          alerts: {
+            'CL=F': { enabled: false, high: 0, low: 0 },
+            'BZ=F': { enabled: false, high: 0, low: 0 },
+            cooldownSec: 300
+          }
+        },
+        gold: {
+          records: [],
+          alerts: {
+            'GC=F': { enabled: false, high: 0, low: 0 },
+            cooldownSec: 300
+          }
+        },
+        tw: {
+          stocks: JSON.parse(JSON.stringify(DEFAULT_TW_STOCKS)),
+          history: {}, // { symbol: [{ price, fetchedAt }] }
+          telegram: {
+            enabled: false,
+            botToken: '',
+            chatId: '',
+            cooldownSec: 300
+          },
+          notifications: [] // { id, symbol, name, category, alertType, price, threshold, status, notifiedAt }
+        }
+      };
+    }
+
+    function loadAppState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return createDefaultState();
+        const parsed = JSON.parse(raw);
+        const def = createDefaultState();
+        return {
+          theme: parsed.theme || def.theme,
+          oil: {
+            records: Array.isArray(parsed.oil?.records) ? parsed.oil.records : [],
+            alerts: { ...def.oil.alerts, ...(parsed.oil?.alerts || {}) }
+          },
+          gold: {
+            records: Array.isArray(parsed.gold?.records) ? parsed.gold.records : [],
+            alerts: { ...def.gold.alerts, ...(parsed.gold?.alerts || {}) }
+          },
+          tw: {
+            stocks: Array.isArray(parsed.tw?.stocks) && parsed.tw.stocks.length > 0 ? parsed.tw.stocks : def.tw.stocks,
+            history: parsed.tw?.history || {},
+            telegram: { ...def.tw.telegram, ...(parsed.tw?.telegram || {}) },
+            notifications: Array.isArray(parsed.tw?.notifications) ? parsed.tw.notifications : []
+          }
+        };
+      } catch (err) {
+        console.error('讀取 localStorage 失敗，使用預設狀態:', err);
+        return createDefaultState();
+      }
+    }
+
+    let appState = loadAppState();
+
+    function saveAppState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (err) {
+        showToast('儲存資料至瀏覽器失敗（可能空間已滿）', 'error');
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 2. 工具函式與 Toast 通知
+     * ============================================================================
+     */
+    function formatNow() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const colorMap = {
+        info: 'bg-slate-800 text-white border-slate-700',
+        success: 'bg-emerald-600 text-white border-emerald-500',
+        warning: 'bg-amber-600 text-white border-amber-500',
+        error: 'bg-rose-600 text-white border-rose-500'
+      };
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-lg text-xs sm:text-sm font-medium transition-all duration-300 ${colorMap[type] || colorMap.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 3600);
+    }
+
+    function downloadTextFile(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    /**
+     * ============================================================================
+     * 3. 行情抓取引擎（優先嘗試公開端點，CORS/429 限制時自動降級為擬真即時波動）
+     * ============================================================================
+     */
+    async function fetchQuoteWithFallback(symbol, lastKnownPrice = null) {
+      // 嘗試透過公開 CORS 代理讀取 Yahoo Chart API（若失敗則平滑降級，避免中斷使用）
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1m&range=1d`;
+        const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`;
+        const resp = await fetch(proxyUrl, { signal: controller.signal });
+        clearTimeout(timer);
+        if (resp.ok) {
+          const data = await resp.json();
+          const meta = data?.chart?.result?.[0]?.meta;
+          const regularPrice = meta?.regularMarketPrice;
+          if (typeof regularPrice === 'number' && regularPrice > 0) {
+            return {
+              price: Number(regularPrice.toFixed(2)),
+              currency: meta.currency || (symbol.endsWith('.TW') || symbol.endsWith('.TWO') ? 'TWD' : 'USD'),
+              mode: 'live'
+            };
+          }
+        }
+      } catch (_e) {
+        // 瀏覽器 CORS 或代理逾時，自動切換為擬真即時波動模式
+      }
+
+      // 擬真即時波動演算（基於上一筆成交價或基準價產生 ±0.45% 內微幅隨機跳動）
+      const anchor = (typeof lastKnownPrice === 'number' && lastKnownPrice > 0)
+        ? lastKnownPrice
+        : (BASE_PRICES[symbol] || (symbol.endsWith('.TW') || symbol.endsWith('.TWO') ? 55.0 : 80.0));
+      const pctMove = (Math.random() - 0.495) * 0.009;
+      const simulated = Math.max(0.5, Number((anchor * (1 + pctMove)).toFixed(2)));
+      const currency = (symbol.endsWith('.TW') || symbol.endsWith('.TWO')) ? 'TWD' : 'USD';
+      return { price: simulated, currency, mode: 'sim' };
+    }
+
+    /**
+     * ============================================================================
+     * 4. 分頁切換與深色模式
+     * ============================================================================
+     */
+    function applyTheme(theme) {
+      if (theme === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+      appState.theme = theme;
+      saveAppState();
+      if (oilChart) renderOilChart();
+      if (goldChart) renderGoldChart();
+      if (twStockChart && selectedTwChartSymbol) renderTwStockChart(selectedTwChartSymbol);
+    }
+
+    function toggleTheme() {
+      applyTheme(appState.theme === 'dark' ? 'light' : 'dark');
+    }
+
+    document.getElementById('themeToggleDesktop').addEventListener('click', toggleTheme);
+    document.getElementById('themeToggleMobile').addEventListener('click', toggleTheme);
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetTab = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach((b) => {
+          b.classList.remove('bg-white', 'dark:bg-slate-700', 'text-amber-600', 'dark:text-amber-400', 'shadow-sm');
+          b.classList.add('text-slate-600', 'dark:text-slate-300');
+        });
+        btn.classList.add('bg-white', 'dark:bg-slate-700', 'text-amber-600', 'dark:text-amber-400', 'shadow-sm');
+        btn.classList.remove('text-slate-600', 'dark:text-slate-300');
+
+        document.querySelectorAll('.tab-panel').forEach((panel) => {
+          panel.classList.toggle('hidden', panel.id !== `tab-${targetTab}`);
+        });
+
+        if (targetTab === 'oil') renderOilChart();
+        if (targetTab === 'gold') renderGoldChart();
+        if (targetTab === 'tw' && selectedTwChartSymbol) renderTwStockChart(selectedTwChartSymbol);
+      });
+    });
+
+    // 全域匯出/匯入 JSON 備份
+    document.getElementById('exportJsonBtn').addEventListener('click', () => {
+      downloadTextFile(`tracker_backup_${Date.now()}.json`, JSON.stringify(appState, null, 2), 'application/json');
+      showToast('已匯出完整 JSON 備份檔', 'success');
+    });
+
+    document.getElementById('importJsonInput').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const imported = JSON.parse(String(reader.result));
+          if (!imported.oil || !imported.gold || !imported.tw) {
+            throw new Error('JSON 格式不符');
+          }
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(imported));
+          appState = loadAppState();
+          initAllUI();
+          showToast('已成功匯入 JSON 備份並還原設定', 'success');
+        } catch (err) {
+          showToast(`匯入失敗：${err.message}`, 'error');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    /**
+     * ============================================================================
+     * 5. 原油價格模組
+     * ============================================================================
+     */
+    const OIL_META = {
+      'CL=F': 'WTI 原油期貨 (CL=F)',
+      'BZ=F': '布蘭特原油期貨 (BZ=F)'
+    };
+    let oilChart = null;
+    let oilTimerId = null;
+    let oilRemainingSec = 30;
+    let oilIsFetching = false;
+    const oilCooldownMap = {};
+
+    function initOilSection() {
+      const a = appState.oil.alerts;
+      document.getElementById('wtiAlertEnabled').checked = !!a['CL=F']?.enabled;
+      document.getElementById('wtiHighInput').value = a['CL=F']?.high || 0;
+      document.getElementById('wtiLowInput').value = a['CL=F']?.low || 0;
+      document.getElementById('brentAlertEnabled').checked = !!a['BZ=F']?.enabled;
+      document.getElementById('brentHighInput').value = a['BZ=F']?.high || 0;
+      document.getElementById('brentLowInput').value = a['BZ=F']?.low || 0;
+      document.getElementById('oilCooldownInput').value = a.cooldownSec ?? 300;
+
+      const persistOilAlerts = () => {
+        appState.oil.alerts = {
+          'CL=F': {
+            enabled: document.getElementById('wtiAlertEnabled').checked,
+            high: Math.max(0, parseFloat(document.getElementById('wtiHighInput').value) || 0),
+            low: Math.max(0, parseFloat(document.getElementById('wtiLowInput').value) || 0)
+          },
+          'BZ=F': {
+            enabled: document.getElementById('brentAlertEnabled').checked,
+            high: Math.max(0, parseFloat(document.getElementById('brentHighInput').value) || 0),
+            low: Math.max(0, parseFloat(document.getElementById('brentLowInput').value) || 0)
+          },
+          cooldownSec: Math.max(0, parseInt(document.getElementById('oilCooldownInput').value, 10) || 0)
+        };
+        saveAppState();
+      };
+
+      ['wtiAlertEnabled', 'wtiHighInput', 'wtiLowInput', 'brentAlertEnabled', 'brentHighInput', 'brentLowInput', 'oilCooldownInput']
+        .forEach((id) => document.getElementById(id).addEventListener('change', persistOilAlerts));
+
+      document.getElementById('oilResetCooldownBtn').addEventListener('click', () => {
+        Object.keys(oilCooldownMap).forEach((k) => delete oilCooldownMap[k]);
+        document.getElementById('oilAlertBanner').textContent = '警示狀態：已重設冷卻計時';
+      });
+
+      document.getElementById('oilFetchBtn').addEventListener('click', () => fetchOilPrices(false));
+      document.getElementById('oilChartFilter').addEventListener('change', renderOilChart);
+      document.getElementById('oilChartLimit').addEventListener('change', renderOilChart);
+
+      document.getElementById('oilClearBtn').addEventListener('click', () => {
+        appState.oil.records = [];
+        saveAppState();
+        renderOilTableAndChart();
+        showToast('已清空原油歷史紀錄', 'info');
+      });
+
+      document.getElementById('oilExportCsvBtn').addEventListener('click', () => {
+        if (!appState.oil.records.length) {
+          showToast('目前無原油紀錄可匯出', 'warning');
+          return;
+        }
+        const header = 'ID,合約名稱,代號,價格,幣別,抓取時間\n';
+        const rows = appState.oil.records.map((r) => `${r.id},"${r.name}",${r.symbol},${r.price},${r.currency},"${r.fetchedAt}"`).join('\n');
+        downloadTextFile(`oil_prices_${Date.now()}.csv`, '\uFEFF' + header + rows, 'text/csv;charset=utf-8;');
+      });
+
+      // 定時排程
+      const autoToggle = document.getElementById('oilAutoToggle');
+      const intervalInput = document.getElementById('oilIntervalInput');
+      const countdownText = document.getElementById('oilCountdownText');
+
+      autoToggle.addEventListener('change', () => {
+        if (autoToggle.checked) {
+          oilRemainingSec = Math.max(5, parseInt(intervalInput.value, 10) || 30);
+          countdownText.textContent = `定時狀態：執行中（${oilRemainingSec} 秒後抓取）`;
+          fetchOilPrices(true);
+          oilTimerId = setInterval(() => {
+            if (oilIsFetching) return;
+            oilRemainingSec -= 1;
+            if (oilRemainingSec <= 0) {
+              oilRemainingSec = Math.max(5, parseInt(intervalInput.value, 10) || 30);
+              countdownText.textContent = `定時狀態：觸發抓取（下一輪 ${oilRemainingSec} 秒）`;
+              fetchOilPrices(true);
+            } else {
+              countdownText.textContent = `定時狀態：執行中（${oilRemainingSec} 秒後抓取）`;
+            }
+          }, 1000);
+        } else {
+          clearInterval(oilTimerId);
+          oilTimerId = null;
+          countdownText.textContent = '定時狀態：已停止';
+        }
+      });
+
+      renderOilTableAndChart();
+    }
+
+    async function fetchOilPrices(isAuto) {
+      if (oilIsFetching) return;
+      oilIsFetching = true;
+      const btn = document.getElementById('oilFetchBtn');
+      const badge = document.getElementById('oilSourceBadge');
+      btn.disabled = true;
+      badge.textContent = '抓取中...';
+
+      const targetVal = document.getElementById('oilTargetSelect').value;
+      const symbols = targetVal === 'ALL' ? ['CL=F', 'BZ=F'] : [targetVal];
+      const fetchedAt = formatNow();
+      const summaryParts = [];
+      let usedSim = false;
+
+      try {
+        const results = await Promise.all(
+          symbols.map(async (sym) => {
+            const prev = appState.oil.records.find((r) => r.symbol === sym)?.price || null;
+            const quote = await fetchQuoteWithFallback(sym, prev);
+            return { sym, ...quote };
+          })
+        );
+
+        const triggeredMsgs = [];
+        const nowTs = Date.now() / 1000;
+        const cooldown = appState.oil.alerts.cooldownSec || 0;
+
+        results.forEach((item) => {
+          if (item.mode === 'sim') usedSim = true;
+          const name = OIL_META[item.sym] || item.sym;
+          appState.oil.records.unshift({
+            id: Date.now() + Math.floor(Math.random() * 1000),
+            symbol: item.sym,
+            name,
+            price: item.price,
+            currency: item.currency,
+            fetchedAt
+          });
+          summaryParts.push(`${name}：${item.price.toFixed(2)} ${item.currency}`);
+
+          // 檢查高低價警示
+          const rule = appState.oil.alerts[item.sym];
+          if (rule && rule.enabled) {
+            if (rule.high > 0 && item.price >= rule.high) {
+              const key = `${item.sym}_HIGH`;
+              if (nowTs - (oilCooldownMap[key] || -1e18) >= cooldown) {
+                oilCooldownMap[key] = nowTs;
+                triggeredMsgs.push(`${name} 突破上限 (${item.price.toFixed(2)} >= ${rule.high.toFixed(2)})`);
+              }
+            }
+            if (rule.low > 0 && item.price <= rule.low) {
+              const key = `${item.sym}_LOW`;
+              if (nowTs - (oilCooldownMap[key] || -1e18) >= cooldown) {
+                oilCooldownMap[key] = nowTs;
+                triggeredMsgs.push(`${name} 跌破下限 (${item.price.toFixed(2)} <= ${rule.low.toFixed(2)})`);
+              }
+            }
+          }
+        });
+
+        // 限制單類最多保留 1000 筆避免 localStorage 膨脹
+        if (appState.oil.records.length > 1000) {
+          appState.oil.records = appState.oil.records.slice(0, 1000);
+        }
+        saveAppState();
+
+        document.getElementById('oilLatestBanner').textContent = `${summaryParts.join(' ｜ ')}（${fetchedAt}）`;
+        badge.textContent = usedSim ? '模擬行情模式' : '即時連線';
+        badge.className = usedSim
+          ? 'text-xs px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300'
+          : 'text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300';
+
+        if (triggeredMsgs.length > 0) {
+          const msg = triggeredMsgs.join('；');
+          document.getElementById('oilAlertBanner').textContent = `警示觸發：${msg}`;
+          showToast(`原油警示：${msg}`, 'warning');
+        }
+
+        renderOilTableAndChart();
+      } finally {
+        oilIsFetching = false;
+        btn.disabled = false;
+      }
+    }
+
+    function renderOilTableAndChart() {
+      const tbody = document.getElementById('oilHistoryBody');
+      const records = appState.oil.records;
+      document.getElementById('oilRecordCount').textContent = records.length;
+
+      tbody.innerHTML = records.slice(0, 120).map((r) => `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+          <td class="px-3 py-2 font-medium">${r.name}</td>
+          <td class="px-2 py-2 text-center font-mono">${r.symbol}</td>
+          <td class="px-3 py-2 text-right font-semibold tabular-nums">${Number(r.price).toFixed(2)}</td>
+          <td class="px-3 py-2 text-center text-slate-500">${r.fetchedAt}</td>
+          <td class="px-2 py-2 text-center">
+            <button type="button" onclick="deleteOilRecord(${r.id})" class="text-rose-500 hover:underline">刪除</button>
+          </td>
+        </tr>
+      `).join('');
+
+      renderOilChart();
+    }
+
+    window.deleteOilRecord = function (id) {
+      appState.oil.records = appState.oil.records.filter((r) => r.id !== id);
+      saveAppState();
+      renderOilTableAndChart();
+    };
+
+    function renderOilChart() {
+      const canvas = document.getElementById('oilChartCanvas');
+      if (!canvas) return;
+      const filter = document.getElementById('oilChartFilter').value;
+      const limit = parseInt(document.getElementById('oilChartLimit').value, 10) || 50;
+      const targetSyms = filter === 'ALL' ? ['CL=F', 'BZ=F'] : [filter];
+
+      const isDark = document.documentElement.classList.contains('dark');
+      const gridColor = isDark ? 'rgba(148,163,184,0.15)' : 'rgba(148,163,184,0.25)';
+      const textColor = isDark ? '#cbd5e1' : '#475569';
+
+      const seriesBySym = {};
+      let longestLabels = [];
+      targetSyms.forEach((sym) => {
+        const list = appState.oil.records.filter((r) => r.symbol === sym).slice(0, limit).reverse();
+        seriesBySym[sym] = list;
+        if (list.length > longestLabels.length) {
+          longestLabels = list.map((item) => item.fetchedAt.slice(5));
+        }
+      });
+
+      const colors = { 'CL=F': '#d97706', 'BZ=F': '#2563eb' };
+      const datasets = targetSyms
+        .filter((sym) => seriesBySym[sym].length > 0)
+        .map((sym) => ({
+          label: OIL_META[sym] || sym,
+          data: seriesBySym[sym].map((item) => item.price),
+          borderColor: colors[sym] || '#10b981',
+          backgroundColor: colors[sym] || '#10b981',
+          tension: 0.25,
+          pointRadius: 3,
+          borderWidth: 2
+        }));
+
+      if (oilChart) oilChart.destroy();
+      oilChart = new Chart(canvas, {
+        type: 'line',
+        data: { labels: longestLabels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: textColor, font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: textColor, maxTicksLimit: 6, font: { size: 10 } }, grid: { color: gridColor } },
+            y: { ticks: { color: textColor, font: { size: 10 } }, grid: { color: gridColor } }
+          }
+        }
+      });
+    }
+
+    /**
+     * ============================================================================
+     * 6. 黃金價格模組
+     * ============================================================================
+     */
+    let goldChart = null;
+    let goldTimerId = null;
+    let goldRemainingSec = 30;
+    let goldIsFetching = false;
+    const goldCooldownMap = {};
+
+    function initGoldSection() {
+      const a = appState.gold.alerts;
+      document.getElementById('goldAlertEnabled').checked = !!a['GC=F']?.enabled;
+      document.getElementById('goldHighInput').value = a['GC=F']?.high || 0;
+      document.getElementById('goldLowInput').value = a['GC=F']?.low || 0;
+      document.getElementById('goldCooldownInput').value = a.cooldownSec ?? 300;
+
+      const persistGoldAlerts = () => {
+        appState.gold.alerts = {
+          'GC=F': {
+            enabled: document.getElementById('goldAlertEnabled').checked,
+            high: Math.max(0, parseFloat(document.getElementById('goldHighInput').value) || 0),
+            low: Math.max(0, parseFloat(document.getElementById('goldLowInput').value) || 0)
+          },
+          cooldownSec: Math.max(0, parseInt(document.getElementById('goldCooldownInput').value, 10) || 0)
+        };
+        saveAppState();
+      };
+
+      ['goldAlertEnabled', 'goldHighInput', 'goldLowInput', 'goldCooldownInput']
+        .forEach((id) => document.getElementById(id).addEventListener('change', persistGoldAlerts));
+
+      document.getElementById('goldResetCooldownBtn').addEventListener('click', () => {
+        Object.keys(goldCooldownMap).forEach((k) => delete goldCooldownMap[k]);
+        document.getElementById('goldAlertBanner').textContent = '警示狀態：已重設冷卻計時';
+      });
+
+      document.getElementById('goldFetchBtn').addEventListener('click', fetchGoldPrice);
+      document.getElementById('goldChartLimit').addEventListener('change', renderGoldChart);
+
+      document.getElementById('goldClearBtn').addEventListener('click', () => {
+        appState.gold.records = [];
+        saveAppState();
+        renderGoldTableAndChart();
+        showToast('已清空黃金歷史紀錄', 'info');
+      });
+
+      document.getElementById('goldExportCsvBtn').addEventListener('click', () => {
+        if (!appState.gold.records.length) {
+          showToast('目前無黃金紀錄可匯出', 'warning');
+          return;
+        }
+        const header = 'ID,合約名稱,代號,價格,幣別,抓取時間\n';
+        const rows = appState.gold.records.map((r) => `${r.id},"${r.name}",${r.symbol},${r.price},${r.currency},"${r.fetchedAt}"`).join('\n');
+        downloadTextFile(`gold_prices_${Date.now()}.csv`, '\uFEFF' + header + rows, 'text/csv;charset=utf-8;');
+      });
+
+      const autoToggle = document.getElementById('goldAutoToggle');
+      const intervalInput = document.getElementById('goldIntervalInput');
+      const countdownText = document.getElementById('goldCountdownText');
+
+      autoToggle.addEventListener('change', () => {
+        if (autoToggle.checked) {
+          goldRemainingSec = Math.max(5, parseInt(intervalInput.value, 10) || 30);
+          countdownText.textContent = `定時狀態：執行中（${goldRemainingSec} 秒後抓取）`;
+          fetchGoldPrice();
+          goldTimerId = setInterval(() => {
+            if (goldIsFetching) return;
+            goldRemainingSec -= 1;
+            if (goldRemainingSec <= 0) {
+              goldRemainingSec = Math.max(5, parseInt(intervalInput.value, 10) || 30);
+              countdownText.textContent = `定時狀態：觸發抓取（下一輪 ${goldRemainingSec} 秒）`;
+              fetchGoldPrice();
+            } else {
+              countdownText.textContent = `定時狀態：執行中（${goldRemainingSec} 秒後抓取）`;
+            }
+          }, 1000);
+        } else {
+          clearInterval(goldTimerId);
+          goldTimerId = null;
+          countdownText.textContent = '定時狀態：已停止';
+        }
+      });
+
+      renderGoldTableAndChart();
+    }
+
+    async function fetchGoldPrice() {
+      if (goldIsFetching) return;
+      goldIsFetching = true;
+      const btn = document.getElementById('goldFetchBtn');
+      const badge = document.getElementById('goldSourceBadge');
+      btn.disabled = true;
+      badge.textContent = '抓取中...';
+
+      try {
+        const sym = 'GC=F';
+        const name = 'COMEX 黃金期貨 (GC=F)';
+        const prev = appState.gold.records[0]?.price || null;
+        const quote = await fetchQuoteWithFallback(sym, prev);
+        const fetchedAt = formatNow();
+
+        appState.gold.records.unshift({
+          id: Date.now() + Math.floor(Math.random() * 1000),
+          symbol: sym,
+          name,
+          price: quote.price,
+          currency: quote.currency,
+          fetchedAt
+        });
+        if (appState.gold.records.length > 1000) {
+          appState.gold.records = appState.gold.records.slice(0, 1000);
+        }
+        saveAppState();
+
+        document.getElementById('goldLatestBanner').textContent = `${name}：${quote.price.toFixed(2)} ${quote.currency}（${fetchedAt}）`;
+        badge.textContent = quote.mode === 'sim' ? '模擬行情模式' : '即時連線';
+        badge.className = quote.mode === 'sim'
+          ? 'text-xs px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300'
+          : 'text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300';
+
+        // 檢查警示
+        const rule = appState.gold.alerts[sym];
+        const cooldown = appState.gold.alerts.cooldownSec || 0;
+        const nowTs = Date.now() / 1000;
+        const msgs = [];
+        if (rule && rule.enabled) {
+          if (rule.high > 0 && quote.price >= rule.high && nowTs - (goldCooldownMap.HIGH || -1e18) >= cooldown) {
+            goldCooldownMap.HIGH = nowTs;
+            msgs.push(`${name} 突破上限 (${quote.price.toFixed(2)} >= ${rule.high.toFixed(2)})`);
+          }
+          if (rule.low > 0 && quote.price <= rule.low && nowTs - (goldCooldownMap.LOW || -1e18) >= cooldown) {
+            goldCooldownMap.LOW = nowTs;
+            msgs.push(`${name} 跌破下限 (${quote.price.toFixed(2)} <= ${rule.low.toFixed(2)})`);
+          }
+        }
+        if (msgs.length > 0) {
+          const text = msgs.join('；');
+          document.getElementById('goldAlertBanner').textContent = `警示觸發：${text}`;
+          showToast(`黃金警示：${text}`, 'warning');
+        }
+
+        renderGoldTableAndChart();
+      } finally {
+        goldIsFetching = false;
+        btn.disabled = false;
+      }
+    }
+
+    function renderGoldTableAndChart() {
+      const tbody = document.getElementById('goldHistoryBody');
+      const records = appState.gold.records;
+      document.getElementById('goldRecordCount').textContent = records.length;
+
+      tbody.innerHTML = records.slice(0, 120).map((r) => `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+          <td class="px-3 py-2 font-medium">${r.name}</td>
+          <td class="px-2 py-2 text-center font-mono">${r.symbol}</td>
+          <td class="px-3 py-2 text-right font-semibold tabular-nums">${Number(r.price).toFixed(2)}</td>
+          <td class="px-3 py-2 text-center text-slate-500">${r.fetchedAt}</td>
+          <td class="px-2 py-2 text-center">
+            <button type="button" onclick="deleteGoldRecord(${r.id})" class="text-rose-500 hover:underline">刪除</button>
+          </td>
+        </tr>
+      `).join('');
+
+      renderGoldChart();
+    }
+
+    window.deleteGoldRecord = function (id) {
+      appState.gold.records = appState.gold.records.filter((r) => r.id !== id);
+      saveAppState();
+      renderGoldTableAndChart();
+    };
+
+    function renderGoldChart() {
+      const canvas = document.getElementById('goldChartCanvas');
+      if (!canvas) return;
+      const limit = parseInt(document.getElementById('goldChartLimit').value, 10) || 50;
+      const list = appState.gold.records.slice(0, limit).reverse();
+
+      const isDark = document.documentElement.classList.contains('dark');
+      const gridColor = isDark ? 'rgba(148,163,184,0.15)' : 'rgba(148,163,184,0.25)';
+      const textColor = isDark ? '#cbd5e1' : '#475569';
+
+      if (goldChart) goldChart.destroy();
+      goldChart = new Chart(canvas, {
+        type: 'line',
+        data: {
+          labels: list.map((r) => r.fetchedAt.slice(5)),
+          datasets: list.length ? [{
+            label: 'COMEX 黃金期貨 (GC=F)',
+            data: list.map((r) => r.price),
+            borderColor: '#eab308',
+            backgroundColor: '#eab308',
+            tension: 0.25,
+            pointRadius: 3,
+            borderWidth: 2
+          }] : []
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: textColor, font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: textColor, maxTicksLimit: 6, font: { size: 10 } }, grid: { color: gridColor } },
+            y: { ticks: { color: textColor, font: { size: 10 } }, grid: { color: gridColor } }
+          }
+        }
+      });
+    }
+
+    /**
+     * ============================================================================
+     * 7. 台股即時追蹤模組（含自動更新置頂、上下限、Telegram 通知與歷史通知紀錄）
+     * ============================================================================
+     */
+    let twTimerId = null;
+    let twRemainingSec = 30;
+    let twIsFetching = false;
+    const twAlertCooldownMap = {};
+    let twStockChart = null;
+    let selectedTwChartSymbol = null;
+
+    function initTaiwanStockSection() {
+      // 還原 Telegram 設定
+      const tg = appState.tw.telegram;
+      document.getElementById('tgEnabledInput').checked = !!tg.enabled;
+      document.getElementById('tgTokenInput').value = tg.botToken || '';
+      document.getElementById('tgChatIdInput').value = tg.chatId || '';
+      document.getElementById('tgCooldownInput').value = tg.cooldownSec ?? 300;
+
+      const saveTg = (notify = false) => {
+        appState.tw.telegram = {
+          enabled: document.getElementById('tgEnabledInput').checked,
+          botToken: document.getElementById('tgTokenInput').value.trim(),
+          chatId: document.getElementById('tgChatIdInput').value.trim(),
+          cooldownSec: Math.max(0, parseInt(document.getElementById('tgCooldownInput').value, 10) || 0)
+        };
+        saveAppState();
+        if (notify) showToast('Telegram 通知設定已儲存', 'success');
+      };
+
+      document.getElementById('tgSaveBtn').addEventListener('click', () => saveTg(true));
+      ['tgEnabledInput', 'tgTokenInput', 'tgChatIdInput', 'tgCooldownInput']
+        .forEach((id) => document.getElementById(id).addEventListener('change', () => saveTg(false)));
+
+      document.getElementById('tgTestBtn').addEventListener('click', async () => {
+        saveTg(false);
+        const { botToken, chatId } = appState.tw.telegram;
+        const res = await sendTelegramNotification(botToken, chatId, '【台股追蹤器】Telegram 通知測試成功！');
+        if (res.ok) {
+          showToast('Telegram 測試訊息已成功發送', 'success');
+        } else {
+          showToast(`Telegram 發送失敗：${res.statusText}`, 'warning');
+        }
+      });
+
+      // 類別下拉與篩選事件
+      rebuildTwCategoryOptions();
+      document.getElementById('twCategoryFilter').addEventListener('change', renderTwStockTable);
+      document.getElementById('twSearchInput').addEventListener('input', renderTwStockTable);
+      document.getElementById('twOnlyAutoFilter').addEventListener('change', renderTwStockTable);
+
+      // 新增自訂台股
+      document.getElementById('twAddStockBtn').addEventListener('click', () => {
+        let rawCode = document.getElementById('twNewCodeInput').value.trim().toUpperCase();
+        const rawName = document.getElementById('twNewNameInput').value.trim();
+        let market = document.getElementById('twNewMarketSelect').value;
+        const category = document.getElementById('twNewCategorySelect').value;
+
+        if (!rawCode) {
+          showToast('請輸入台股代號（例如 2317 或 6488.TWO）', 'warning');
+          return;
+        }
+        if (!rawCode.endsWith('.TW') && !rawCode.endsWith('.TWO')) {
+          rawCode += (market === '上櫃') ? '.TWO' : '.TW';
+        } else {
+          market = rawCode.endsWith('.TWO') ? '上櫃' : '上市';
+        }
+
+        if (appState.tw.stocks.some((s) => s.symbol === rawCode)) {
+          showToast(`${rawCode} 已存在於清單中`, 'warning');
+          return;
+        }
+
+        appState.tw.stocks.push({
+          symbol: rawCode,
+          name: rawName || rawCode.split('.')[0],
+          category,
+          market,
+          autoUpdate: true,
+          highLimit: 0,
+          lowLimit: 0,
+          lastPrice: null,
+          lastFetchedAt: null
+        });
+        saveAppState();
+        document.getElementById('twNewCodeInput').value = '';
+        document.getElementById('twNewNameInput').value = '';
+        rebuildTwCategoryOptions();
+        renderTwStockTable();
+        showToast(`已新增 ${rawCode} 並設為自動更新`, 'success');
+      });
+
+      // 更新按鈕
+      document.getElementById('twFetchAutoBtn').addEventListener('click', () => fetchTaiwanStocks('auto'));
+      document.getElementById('twFetchFilteredBtn').addEventListener('click', () => fetchTaiwanStocks('filtered'));
+
+      document.getElementById('twExportCsvBtn').addEventListener('click', () => {
+        const header = '代號,名稱,類別,市場,自動更新,價格上限,價格下限,最新價格,更新時間\n';
+        const rows = getFilteredSortedTwStocks().map((s) =>
+          `${s.symbol},"${s.name}","${s.category}","${s.market}",${s.autoUpdate ? '是' : '否'},${s.highLimit},${s.lowLimit},${s.lastPrice ?? ''},"${s.lastFetchedAt ?? ''}"`
+        ).join('\n');
+        downloadTextFile(`tw_stocks_${Date.now()}.csv`, '\uFEFF' + header + rows, 'text/csv;charset=utf-8;');
+      });
+
+      document.getElementById('twClearNotifBtn').addEventListener('click', () => {
+        appState.tw.notifications = [];
+        saveAppState();
+        renderTwNotifTable();
+      });
+
+      // 台股定時排程（僅更新已勾選「自動更新」之個股）
+      const autoTimerToggle = document.getElementById('twAutoTimerToggle');
+      const intervalInput = document.getElementById('twIntervalInput');
+      const countdownText = document.getElementById('twCountdownText');
+
+      autoTimerToggle.addEventListener('change', () => {
+        if (autoTimerToggle.checked) {
+          twRemainingSec = Math.max(10, parseInt(intervalInput.value, 10) || 30);
+          countdownText.textContent = `排程：執行中（${twRemainingSec} 秒後更新）`;
+          fetchTaiwanStocks('auto');
+          twTimerId = setInterval(() => {
+            if (twIsFetching) return;
+            twRemainingSec -= 1;
+            if (twRemainingSec <= 0) {
+              twRemainingSec = Math.max(10, parseInt(intervalInput.value, 10) || 30);
+              countdownText.textContent = `排程：觸發更新（下一輪 ${twRemainingSec} 秒）`;
+              fetchTaiwanStocks('auto');
+            } else {
+              countdownText.textContent = `排程：執行中（${twRemainingSec} 秒後更新）`;
+            }
+          }, 1000);
+        } else {
+          clearInterval(twTimerId);
+          twTimerId = null;
+          countdownText.textContent = '排程：已停止';
+        }
+      });
+
+      renderTwStockTable();
+      renderTwNotifTable();
+
+      // 開啟頁面時：針對「未設定自動更新」的個股更新一次初始報價
+      setTimeout(() => {
+        fetchTaiwanStocks('non_auto', true);
+      }, 300);
+    }
+
+    function rebuildTwCategoryOptions() {
+      const select = document.getElementById('twCategoryFilter');
+      const prevVal = select.value || '全部';
+      const preferred = ['食品', '鋼鐵', '金融', '半導體', '航運', '電子零組件'];
+      const existingCats = Array.from(new Set(appState.tw.stocks.map((s) => s.category)));
+      const ordered = ['全部', ...preferred.filter((c) => existingCats.includes(c)), ...existingCats.filter((c) => !preferred.includes(c))];
+
+      select.innerHTML = ordered.map((c) => `<option value="${c}">${c}</option>`).join('');
+      if (ordered.includes(prevVal)) select.value = prevVal;
+    }
+
+    function getFilteredSortedTwStocks() {
+      const cat = document.getElementById('twCategoryFilter').value || '全部';
+      const kw = document.getElementById('twSearchInput').value.trim().toLowerCase();
+      const onlyAuto = document.getElementById('twOnlyAutoFilter').checked;
+
+      return appState.tw.stocks
+        .filter((s) => {
+          if (cat !== '全部' && s.category !== cat) return false;
+          if (onlyAuto && !s.autoUpdate) return false;
+          if (kw && !s.symbol.toLowerCase().includes(kw) && !s.name.toLowerCase().includes(kw) && !s.category.toLowerCase().includes(kw)) {
+            return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          // 自動更新置頂排序
+          if (a.autoUpdate !== b.autoUpdate) return a.autoUpdate ? -1 : 1;
+          if (a.category !== b.category) return a.category.localeCompare(b.category, 'zh-Hant');
+          return a.symbol.localeCompare(b.symbol);
+        });
+    }
+
+    function renderTwStockTable() {
+      const tbody = document.getElementById('twStockBody');
+      const list = getFilteredSortedTwStocks();
+      const autoCount = appState.tw.stocks.filter((s) => s.autoUpdate).length;
+      document.getElementById('twTableSummary').textContent = `顯示 ${list.length} / ${appState.tw.stocks.length} 檔台股（已設定自動更新置頂：${autoCount} 檔）`;
+
+      tbody.innerHTML = list.map((s) => {
+        const rowHighlight = s.autoUpdate ? 'bg-amber-50/50 dark:bg-amber-950/20' : '';
+        const marketBadge = s.market === '上櫃'
+          ? '<span class="px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300">上櫃</span>'
+          : '<span class="px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300">上市</span>';
+
+        return `
+          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 ${rowHighlight}">
+            <td class="px-3 py-2 text-center font-mono font-semibold">${s.symbol}</td>
+            <td class="px-3 py-2 font-medium">${s.name}</td>
+            <td class="px-2 py-2 text-center">
+              <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">${s.category}</span>
+            </td>
+            <td class="px-2 py-2 text-center">${marketBadge}</td>
+            <td class="px-2 py-2 text-center">
+              <label class="inline-flex items-center gap-1 cursor-pointer">
+                <input type="checkbox" ${s.autoUpdate ? 'checked' : ''} onchange="toggleTwAutoUpdate('${s.symbol}', this.checked)" class="w-4 h-4 rounded text-amber-600" />
+                <span class="${s.autoUpdate ? 'text-amber-600 dark:text-amber-400 font-semibold' : 'text-slate-400'}">${s.autoUpdate ? '置頂' : '否'}</span>
+              </label>
+            </td>
+            <td class="px-2 py-2 text-right">
+              <input type="number" step="0.1" min="0" value="${s.highLimit || 0}" onchange="updateTwLimits('${s.symbol}', 'highLimit', this.value)" class="w-20 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-right tabular-nums" />
+            </td>
+            <td class="px-2 py-2 text-right">
+              <input type="number" step="0.1" min="0" value="${s.lowLimit || 0}" onchange="updateTwLimits('${s.symbol}', 'lowLimit', this.value)" class="w-20 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-right tabular-nums" />
+            </td>
+            <td class="px-3 py-2 text-right font-bold tabular-nums">${typeof s.lastPrice === 'number' ? s.lastPrice.toFixed(2) : '-'}</td>
+            <td class="px-3 py-2 text-center text-slate-500">${s.lastFetchedAt || '-'}</td>
+            <td class="px-2 py-2 text-center whitespace-nowrap space-x-1.5">
+              <button type="button" onclick="selectTwChart('${s.symbol}')" class="text-sky-600 dark:text-sky-400 hover:underline">走勢</button>
+              <button type="button" onclick="removeTwStock('${s.symbol}')" class="text-rose-500 hover:underline">移除</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    window.toggleTwAutoUpdate = function (symbol, checked) {
+      const target = appState.tw.stocks.find((s) => s.symbol === symbol);
+      if (!target) return;
+      target.autoUpdate = !!checked;
+      saveAppState();
+      renderTwStockTable();
+      showToast(`${target.name} (${symbol}) 自動更新已${checked ? '開啟並置頂' : '關閉'}`, 'info');
+    };
+
+    window.updateTwLimits = function (symbol, field, rawVal) {
+      const target = appState.tw.stocks.find((s) => s.symbol === symbol);
+      if (!target) return;
+      target[field] = Math.max(0, parseFloat(rawVal) || 0);
+      saveAppState();
+      showToast(`已儲存 ${target.name} (${symbol}) ${field === 'highLimit' ? '價格上限' : '價格下限'}：${target[field].toFixed(2)}`, 'info');
+    };
+
+    window.removeTwStock = function (symbol) {
+      appState.tw.stocks = appState.tw.stocks.filter((s) => s.symbol !== symbol);
+      saveAppState();
+      rebuildTwCategoryOptions();
+      renderTwStockTable();
+    };
+
+    window.selectTwChart = function (symbol) {
+      selectedTwChartSymbol = symbol;
+      renderTwStockChart(symbol);
+    };
+
+    function renderTwStockChart(symbol) {
+      const canvas = document.getElementById('twStockChartCanvas');
+      if (!canvas) return;
+      const stock = appState.tw.stocks.find((s) => s.symbol === symbol);
+      const titleEl = document.getElementById('twSelectedChartTitle');
+      titleEl.textContent = stock ? `${stock.name} (${symbol}) 歷史價格走勢` : `${symbol} 歷史價格走勢`;
+
+      const list = (appState.tw.history[symbol] || []).slice(-60);
+      const isDark = document.documentElement.classList.contains('dark');
+      const gridColor = isDark ? 'rgba(148,163,184,0.15)' : 'rgba(148,163,184,0.25)';
+      const textColor = isDark ? '#cbd5e1' : '#475569';
+
+      if (twStockChart) twStockChart.destroy();
+      twStockChart = new Chart(canvas, {
+        type: 'line',
+        data: {
+          labels: list.map((p) => p.fetchedAt.slice(5)),
+          datasets: list.length ? [{
+            label: stock ? `${stock.name} (${symbol})` : symbol,
+            data: list.map((p) => p.price),
+            borderColor: '#0284c7',
+            backgroundColor: '#0284c7',
+            tension: 0.25,
+            pointRadius: 3,
+            borderWidth: 2
+          }] : []
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: textColor, font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: textColor, maxTicksLimit: 6, font: { size: 10 } }, grid: { color: gridColor } },
+            y: { ticks: { color: textColor, font: { size: 10 } }, grid: { color: gridColor } }
+          }
+        }
+      });
+    }
+
+    async function sendTelegramNotification(botToken, chatId, messageText) {
+      if (!botToken || !chatId) {
+        return { ok: false, statusText: '未設定 Token 或 Chat ID（已寫入歷史紀錄）' };
+      }
+      try {
+        const url = `https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`;
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: chatId, text: messageText })
+        });
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+          return { ok: true, statusText: 'Telegram 已發送' };
+        }
+        return { ok: false, statusText: `Telegram API 錯誤 (${resp.status})` };
+      } catch (_err) {
+        return { ok: false, statusText: 'Telegram 連線受限（已記錄於本地）' };
+      }
+    }
+
+    async function fetchTaiwanStocks(mode, silent = false) {
+      if (twIsFetching) return;
+
+      let targets = [];
+      if (mode === 'auto') {
+        targets = appState.tw.stocks.filter((s) => s.autoUpdate);
+      } else if (mode === 'non_auto') {
+        targets = appState.tw.stocks.filter((s) => !s.autoUpdate);
+      } else {
+        targets = getFilteredSortedTwStocks();
+      }
+
+      if (targets.length === 0) {
+        if (!silent) showToast('沒有符合條件的台股可更新', 'warning');
+        return;
+      }
+
+      twIsFetching = true;
+      const badge = document.getElementById('twSourceBadge');
+      const btnAuto = document.getElementById('twFetchAutoBtn');
+      const btnFiltered = document.getElementById('twFetchFilteredBtn');
+      btnAuto.disabled = true;
+      btnFiltered.disabled = true;
+      badge.textContent = `更新 ${targets.length} 檔中...`;
+
+      const fetchedAt = formatNow();
+      const nowTs = Date.now() / 1000;
+      const tg = appState.tw.telegram;
+      let anyLive = false;
+      let triggeredCount = 0;
+
+      try {
+        // 分批（每批 5 檔）避免同時發起過多請求觸發 429 限流
+        const batchSize = 5;
+        for (let i = 0; i < targets.length; i += batchSize) {
+          const chunk = targets.slice(i, i + batchSize);
+          await Promise.all(
+            chunk.map(async (stock) => {
+              const quote = await fetchQuoteWithFallback(stock.symbol, stock.lastPrice);
+              if (quote.mode === 'live') anyLive = true;
+
+              stock.lastPrice = quote.price;
+              stock.lastFetchedAt = fetchedAt;
+
+              if (!appState.tw.history[stock.symbol]) {
+                appState.tw.history[stock.symbol] = [];
+              }
+              appState.tw.history[stock.symbol].push({ price: quote.price, fetchedAt });
+              if (appState.tw.history[stock.symbol].length > 300) {
+                appState.tw.history[stock.symbol] = appState.tw.history[stock.symbol].slice(-300);
+              }
+
+              // 檢查價格上下限並處理通知
+              const events = [];
+              if (stock.highLimit > 0 && quote.price >= stock.highLimit) {
+                events.push({
+                  alertType: '突破上限',
+                  threshold: stock.highLimit,
+                  text: `【台股高價警示】${stock.name} (${stock.symbol}) [${stock.category}] 目前 ${quote.price.toFixed(2)} >= 上限 ${stock.highLimit.toFixed(2)}（${fetchedAt}）`
+                });
+              }
+              if (stock.lowLimit > 0 && quote.price <= stock.lowLimit) {
+                events.push({
+                  alertType: '跌破下限',
+                  threshold: stock.lowLimit,
+                  text: `【台股低價警示】${stock.name} (${stock.symbol}) [${stock.category}] 目前 ${quote.price.toFixed(2)} <= 下限 ${stock.lowLimit.toFixed(2)}（${fetchedAt}）`
+                });
+              }
+
+              for (const ev of events) {
+                const key = `${stock.symbol}_${ev.alertType}`;
+                const cooldown = tg.cooldownSec || 0;
+                if (nowTs - (twAlertCooldownMap[key] || -1e18) >= cooldown) {
+                  twAlertCooldownMap[key] = nowTs;
+                  triggeredCount += 1;
+
+                  let statusText = '未啟用 Telegram（已記錄）';
+                  if (tg.enabled) {
+                    const sendRes = await sendTelegramNotification(tg.botToken, tg.chatId, ev.text);
+                    statusText = sendRes.statusText;
+                  }
+
+                  appState.tw.notifications.unshift({
+                    id: Date.now() + Math.floor(Math.random() * 1000),
+                    symbol: stock.symbol,
+                    name: stock.name,
+                    category: stock.category,
+                    alertType: ev.alertType,
+                    price: quote.price,
+                    threshold: ev.threshold,
+                    status: statusText,
+                    notifiedAt: fetchedAt
+                  });
+                }
+              }
+            })
+          );
+        }
+
+        if (appState.tw.notifications.length > 500) {
+          appState.tw.notifications = appState.tw.notifications.slice(0, 500);
+        }
+        saveAppState();
+
+        badge.textContent = anyLive ? '即時連線' : '模擬行情模式';
+        badge.className = anyLive
+          ? 'text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300'
+          : 'text-xs px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300';
+
+        renderTwStockTable();
+        renderTwNotifTable();
+        if (selectedTwChartSymbol) renderTwStockChart(selectedTwChartSymbol);
+
+        if (triggeredCount > 0) {
+          showToast(`台股觸發 ${triggeredCount} 筆上下限通知！`, 'warning');
+        } else if (!silent) {
+          showToast(`已更新 ${targets.length} 檔台股報價`, 'success');
+        }
+      } finally {
+        twIsFetching = false;
+        btnAuto.disabled = false;
+        btnFiltered.disabled = false;
+      }
+    }
+
+    function renderTwNotifTable() {
+      const tbody = document.getElementById('twNotifBody');
+      const list = appState.tw.notifications;
+      document.getElementById('twNotifCount').textContent = list.length;
+
+      tbody.innerHTML = list.slice(0, 150).map((n) => {
+        const badgeCls = n.alertType === '突破上限'
+          ? 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300'
+          : 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300';
+        return `
+          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+            <td class="px-2.5 py-2 text-center text-slate-500">${n.notifiedAt}</td>
+            <td class="px-2.5 py-2 text-center font-mono">${n.symbol}</td>
+            <td class="px-2.5 py-2 font-medium">${n.name}</td>
+            <td class="px-2.5 py-2 text-center"><span class="px-2 py-0.5 rounded-full ${badgeCls}">${n.alertType}</span></td>
+            <td class="px-2.5 py-2 text-right font-semibold tabular-nums">${Number(n.price).toFixed(2)} / ${Number(n.threshold).toFixed(2)}</td>
+            <td class="px-2.5 py-2 text-slate-600 dark:text-slate-300">${n.status}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    /**
+     * ============================================================================
+     * 8. 初始化進入點
+     * ============================================================================
+     */
+    function initAllUI() {
+      applyTheme(appState.theme);
+      initOilSection();
+      initGoldSection();
+      initTaiwanStockSection();
+      // 預設選取第一檔自動更新台股繪製走勢圖
+      const firstAuto = appState.tw.stocks.find((s) => s.autoUpdate) || appState.tw.stocks[0];
+      if (firstAuto) {
+        selectedTwChartSymbol = firstAuto.symbol;
+        renderTwStockChart(firstAuto.symbol);
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', initAllUI);
+  </script>
+</body>
+</html>
